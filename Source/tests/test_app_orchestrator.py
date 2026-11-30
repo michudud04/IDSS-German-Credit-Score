@@ -117,24 +117,24 @@ def test_streamlit_app_renders_all_cases() -> None:
     assert not at.exception
 
     # Changing the risk slider on Case 1 and switching to Case 2 must reset the slider to 12% and show Manual review
-    at.sidebar.slider(key="risk_cutoff_pct").set_value(6.0).run()
+    at.slider(key="risk_cutoff_pct").set_value(6.0).run()
     assert not at.exception
-    at.sidebar.selectbox(key="selected_preset").select("uc2_borderline_review").run()
+    at.selectbox(key="selected_preset").select("uc2_borderline_review").run()
     assert not at.exception
-    assert at.sidebar.slider(key="risk_cutoff_pct").value == 12.0
+    assert at.slider(key="risk_cutoff_pct").value == 12.0
     assert any("Recommendation: Manual review" in m.value for m in at.markdown)
 
     # Switching across all cases and toggling missing-value checkboxes must never crash
     for preset in ("uc1_prime_approval", "uc2_borderline_review", "uc3_high_risk_reject", "uc4_unusual_ood_review", "custom"):
-        at.sidebar.selectbox(key="selected_preset").select(preset).run()
+        at.selectbox(key="selected_preset").select(preset).run()
         assert not at.exception
 
-    at.sidebar.checkbox(key="income_declared").uncheck().run()
+    at.checkbox(key="income_declared").uncheck().run()
     assert not at.exception
-    at.sidebar.checkbox(key="income_declared").check().run()
+    at.checkbox(key="income_declared").check().run()
     assert not at.exception
-    at.sidebar.checkbox(key="dependents_declared").uncheck().run()
+    at.checkbox(key="dependents_declared").uncheck().run()
     assert not at.exception
-    at.sidebar.checkbox(key="dependents_declared").check().run()
+    at.checkbox(key="dependents_declared").check().run()
     assert not at.exception
 

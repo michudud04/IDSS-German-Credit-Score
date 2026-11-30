@@ -24,11 +24,12 @@ from Source.data.preprocessing import Preprocessor
 from Source.explain.features import FIELDS, format_value
 from Source.explain.similar import SimilarCaseFinder
 from Source.explain.unusual import load_detector
+from Source.app.style import DECISION_STYLES, anchor, block_title, card_title, inject_css, render_nav, section_head
 
 st.set_page_config(
     page_title="Credit Decision Support",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 
@@ -69,7 +70,7 @@ def get_test_cases_table() -> pd.DataFrame:
 
 
 def _load_preset_into_state(preset_key: str) -> None:
-    """Populate all sidebar widgets from the selected example case."""
+    """Populate all applicant widgets from the selected example case."""
     if preset_key == "custom":
         return
     uc = USE_CASES[preset_key]
@@ -91,34 +92,50 @@ def _load_preset_into_state(preset_key: str) -> None:
     st.session_state["dependents"] = int(inp["Dependents"] if inp["Dependents"] is not None else 0)
 
 
+
+
 def render_decision_box(result: CaseResult) -> None:
-    """Display the top recommendation banner with probability bounds and reasons."""
-    styles = {
-        "approve": ("#15803d", "#f0fdf4", "Recommendation: Approve"),
-        "review": ("#b45309", "#fffbeb", "Recommendation: Manual review"),
-        "reject": ("#b91c1c", "#fef2f2", "Recommendation: Reject"),
-    }
-    border, bg, heading = styles[result.decision]
+    """Display the recommendation as a dark hero tile with the policy figures and reasons."""
+    style = DECISION_STYLES[result.decision]
     reasons_html = "".join(f"<li>{r}</li>" for r in result.decision_reasons)
     pol = result.policy_summary
 
     st.markdown(
         f"""
-        <div style="border-left: 4px solid {border}; background: {bg};
-                    padding: 14px 18px; border-radius: 4px; margin-bottom: 16px;">
-            <div style="font-size: 1.15rem; font-weight: 600; color: {border}; margin-bottom: 4px;">
-                {heading}
+        <section class="idss-decision" aria-label="Recommendation: {style['label']}">
+            <div class="eyebrow"><span class="dot" style="background:{style['color']}"></span>Recommendation</div>
+            <div class="headline">{style['headline']}</div>
+            <div class="risk">Combined default risk <strong>{result.combined_probability:.1%}</strong></div>
+            <div class="idss-stats">
+                <div><div class="v">{pol['approve_below']:.1%}</div><div class="l">Approve below</div></div>
+                <div><div class="v">{result.risk_cutoff:.1%}</div><div class="l">Risk cut-off</div></div>
+                <div><div class="v">{pol['reject_from']:.1%}</div><div class="l">Reject from</div></div>
+                <div><div class="v">{result.model_disagreement:.1%}</div><div class="l">Model spread</div></div>
             </div>
-            <div style="font-size: 0.92rem; color: #334155; margin-bottom: 8px;">
-                Combined default risk: <strong>{result.combined_probability:.1%}</strong>
-                &nbsp;&middot;&nbsp; Approve below: <strong>{pol['approve_below']:.1%}</strong>
-                &nbsp;&middot;&nbsp; Cut-off: <strong>{result.risk_cutoff:.1%}</strong>
-                &nbsp;&middot;&nbsp; Reject from: <strong>{pol['reject_from']:.1%}</strong>
-                &nbsp;&middot;&nbsp; Model spread: <strong>{result.model_disagreement:.1%}</strong>
-            </div>
-            <ul style="margin: 0; padding-left: 18px; font-size: 0.9rem; color: #1e293b;">
-                {reasons_html}
-            </ul>
+            <ul class="idss-reasons">{reasons_html}</ul>
+        </section>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_unusual_box(result: CaseResult) -> None:
+    """Warning card shown inside the decision tile when the applicant differs strongly from training data."""
+    trigger_labels = {
+        "far_from_past_applicants": "Far from past applicants",
+        "extreme_value": "Extreme value",
+        "outside_observed_range": "Outside observed range",
+        "lateness_code": "Unexplained lateness code (96/98)",
+    }
+    triggers_text = ", ".join(trigger_labels.get(t, t) for t in result.unusual.triggers)
+    reasons = "".join(f"<li>{r}</li>" for r in result.unusual.reasons)
+    st.markdown(
+        f"""
+        <div class="idss-unusual">
+            <div class="t">Unusual applicant profile</div>
+            <p>Triggers: {triggers_text}</p>
+            <ul>{reasons}</ul>
+            <p>Distance score: {result.unusual.score:.2f} (threshold: {result.unusual.threshold:.2f}).</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -127,7 +144,7 @@ def render_decision_box(result: CaseResult) -> None:
 
 def render_models_tab(orchestrator: IDSSOrchestrator) -> None:
     """Show ensemble weights and global feature weights/importances."""
-    st.subheader("Ensemble weights")
+    block_title("Ensemble weights", first=True)
     weights = orchestrator.pipeline.weights
     w_df = pd.DataFrame([
         {"Model": "XGBoost Classifier", "Feature space": "Readable units", "Weight": f"{weights['xgboost']:.0%}"},
@@ -141,129 +158,110 @@ def render_models_tab(orchestrator: IDSSOrchestrator) -> None:
 
     col_lr, col_xgb = st.columns(2)
     with col_lr:
-        st.subheader("Logistic regression weights")
+        block_title("Logistic regression weights")
         st.dataframe(pd.DataFrame(lr_data["coefficients"]), width="stretch", hide_index=True)
 
     with col_xgb:
-        st.subheader("XGBoost feature importances")
+        block_title("XGBoost feature importances")
         st.dataframe(pd.DataFrame(xgb_data["feature_importances"]), width="stretch", hide_index=True)
 
 
-def main() -> None:
-    orchestrator = get_orchestrator()
-
-    # Initialise widget state on first page load
-    if "selected_preset" not in st.session_state:
-        st.session_state["selected_preset"] = "uc1_prime_approval"
-        _load_preset_into_state("uc1_prime_approval")
-
-    # Sidebar: example selector, risk slider, and applicant input form
-    st.sidebar.header("Applicant details")
-
-    preset_keys = ["custom"] + list(USE_CASES.keys())
-    preset_names = {
-        "custom": "Custom input",
-        **{k: v.title for k, v in USE_CASES.items()},
-    }
-    selected_preset = st.sidebar.selectbox(
-        "Example case",
-        options=preset_keys,
-        key="selected_preset",
-        format_func=lambda k: preset_names[k],
-        on_change=lambda: _load_preset_into_state(st.session_state["selected_preset"]),
-    )
-
-    if selected_preset != "custom":
-        st.sidebar.caption(USE_CASES[selected_preset].subtitle)
-
-    st.sidebar.subheader("Decision settings")
-    risk_cutoff = (
-        st.sidebar.slider(
-            "Risk cut-off (%)",
-            min_value=5.0,
-            max_value=35.0,
-            step=0.5,
-            key="risk_cutoff_pct",
-        )
-        / 100.0
-    )
-    review_margin = (
-        st.sidebar.slider(
-            "Review margin (+/- %)",
-            min_value=1.0,
-            max_value=8.0,
-            step=0.5,
-            key="review_margin_pct",
-        )
-        / 100.0
-    )
-
-    st.sidebar.subheader("Financial profile")
-    rev_util_pct = st.sidebar.number_input(
-        "Revolving credit utilisation (%)",
-        min_value=0.0,
-        max_value=500.0,
-        step=5.0,
-        key="rev_util_pct",
-    )
-
-    income_declared = st.sidebar.checkbox("Monthly income declared", key="income_declared")
-    if income_declared:
-        st.session_state.setdefault("monthly_income", 4500.0)
-        monthly_income = st.sidebar.number_input(
-            "Monthly income ($)",
-            min_value=0.0,
-            max_value=1_000_000.0,
-            step=250.0,
-            key="monthly_income",
-        )
-    else:
-        monthly_income = np.nan
-
-    monthly_debt = st.sidebar.number_input(
-        "Monthly debt payments ($)",
-        min_value=0.0,
-        max_value=100_000.0,
-        step=100.0,
-        key="monthly_debt",
-    )
-    open_lines = st.sidebar.number_input(
-        "Open credit lines and loans",
-        min_value=0,
-        max_value=60,
-        step=1,
-        key="open_lines",
-    )
-    real_estate = st.sidebar.number_input(
-        "Real-estate loans",
-        min_value=0,
-        max_value=30,
-        step=1,
-        key="real_estate",
-    )
-
-    st.sidebar.subheader("Payment history (last 2 years)")
-    late30 = st.sidebar.number_input("Payments 30-59 days late", min_value=0, max_value=30, step=1, key="late30")
-    late60 = st.sidebar.number_input("Payments 60-89 days late", min_value=0, max_value=30, step=1, key="late60")
-    late90 = st.sidebar.number_input("Payments 90+ days late", min_value=0, max_value=30, step=1, key="late90")
-    late_code_flag = st.sidebar.checkbox("Unexplained lateness code in records (96/98)", key="late_code_flag")
-
-    st.sidebar.subheader("Personal details")
-    age = st.sidebar.number_input("Age (years)", min_value=18, max_value=105, step=1, key="age")
-    dependents_declared = st.sidebar.checkbox("Dependents declared", key="dependents_declared")
-    if dependents_declared:
-        st.session_state.setdefault("dependents", 0)
-        dependents = float(
-            st.sidebar.number_input(
-                "Number of dependents",
-                min_value=0,
-                max_value=20,
-                step=1,
-                key="dependents",
+def render_applicant_form() -> tuple[dict, float, float]:
+    """Applicant configurator: decision settings plus three input cards, laid out in the main page."""
+    with st.container(key="card_settings"):
+        card_title("Decision settings", "How strict the bank wants to be for this file.")
+        s1, s2 = st.columns(2, gap="large")
+        risk_cutoff = (
+            s1.slider(
+                "Risk cut-off (%)",
+                min_value=5.0,
+                max_value=35.0,
+                step=0.5,
+                key="risk_cutoff_pct",
             )
+            / 100.0
         )
-    else:
-        dependents = np.nan
+        review_margin = (
+            s2.slider(
+                "Review margin (+/- %)",
+                min_value=1.0,
+                max_value=8.0,
+                step=0.5,
+                key="review_margin_pct",
+            )
+            / 100.0
+        )
+
+    st.markdown('<div style="height:20px"></div>', unsafe_allow_html=True)
+    col_fin, col_hist, col_pers = st.columns(3, gap="medium")
+
+    with col_fin, st.container(key="card_financial"):
+        card_title("Financial profile", "Income, debt and credit lines.")
+        rev_util_pct = st.number_input(
+            "Revolving credit utilisation (%)",
+            min_value=0.0,
+            max_value=500.0,
+            step=5.0,
+            key="rev_util_pct",
+        )
+        income_declared = st.checkbox("Monthly income declared", key="income_declared")
+        if income_declared:
+            st.session_state.setdefault("monthly_income", 4500.0)
+            monthly_income = st.number_input(
+                "Monthly income ($)",
+                min_value=0.0,
+                max_value=1_000_000.0,
+                step=250.0,
+                key="monthly_income",
+            )
+        else:
+            monthly_income = np.nan
+        monthly_debt = st.number_input(
+            "Monthly debt payments ($)",
+            min_value=0.0,
+            max_value=100_000.0,
+            step=100.0,
+            key="monthly_debt",
+        )
+        open_lines = st.number_input(
+            "Open credit lines and loans",
+            min_value=0,
+            max_value=60,
+            step=1,
+            key="open_lines",
+        )
+        real_estate = st.number_input(
+            "Real-estate loans",
+            min_value=0,
+            max_value=30,
+            step=1,
+            key="real_estate",
+        )
+
+    with col_hist, st.container(key="card_history"):
+        card_title("Payment history", "Late payments over the last 2 years.")
+        late30 = st.number_input("Payments 30-59 days late", min_value=0, max_value=30, step=1, key="late30")
+        late60 = st.number_input("Payments 60-89 days late", min_value=0, max_value=30, step=1, key="late60")
+        late90 = st.number_input("Payments 90+ days late", min_value=0, max_value=30, step=1, key="late90")
+        late_code_flag = st.checkbox("Unexplained lateness code in records (96/98)", key="late_code_flag")
+
+    with col_pers, st.container(key="card_personal"):
+        card_title("Personal details", "Age and household.")
+        age = st.number_input("Age (years)", min_value=18, max_value=105, step=1, key="age")
+        dependents_declared = st.checkbox("Dependents declared", key="dependents_declared")
+        if dependents_declared:
+            st.session_state.setdefault("dependents", 0)
+            dependents = float(
+                st.number_input(
+                    "Number of dependents",
+                    min_value=0,
+                    max_value=20,
+                    step=1,
+                    key="dependents",
+                )
+            )
+        else:
+            dependents = np.nan
 
     applicant_inputs = {
         "RevUtil": rev_util_pct / 100.0,
@@ -278,6 +276,164 @@ def main() -> None:
         "Dependents": dependents,
         "LateCodeFlag": 1.0 if late_code_flag else 0.0,
     }
+    return applicant_inputs, risk_cutoff, review_margin
+
+
+def render_officer_tab(result: CaseResult) -> None:
+    c1, c2, c3, c4, c5 = st.columns(5)
+    c1.metric("Combined risk", f"{result.combined_probability:.1%}")
+    c2.metric("Logistic regression", f"{result.probabilities['logreg']:.1%}")
+    c3.metric("XGBoost", f"{result.probabilities['xgboost']:.1%}")
+    c4.metric("Decision tree", f"{result.probabilities['tree']:.1%}")
+    c5.metric("50-neighbour default rate", f"{result.similar_cases.neighbourhood_default_rate:.1%}")
+
+    block_title("Officer summary")
+    st.markdown(f'<div class="idss-panel"><p>{result.officer_summary}</p></div>', unsafe_allow_html=True)
+
+    col_left, col_right = st.columns([1.3, 1.0])
+
+    with col_left:
+        block_title("Main factors")
+        factor_rows = []
+        for kf in result.key_factors:
+            factor_rows.append({
+                "Field": kf.label,
+                "Value": kf.value_text,
+                "Effect on risk": f"{kf.contribution * 100:+.1f} pts",
+                "LogReg": f"{kf.per_model['logreg'] * 100:+.1f} pts",
+                "XGBoost": f"{kf.per_model['xgboost'] * 100:+.1f} pts",
+                "Tree": f"{kf.per_model['tree'] * 100:+.1f} pts",
+                "Type": "Sensitive" if kf.sensitive else ("Actionable" if kf.actionable else "History"),
+            })
+        st.dataframe(pd.DataFrame(factor_rows), width="stretch", hide_index=True)
+
+    with col_right:
+        block_title("Derived figures")
+        prep = result.prepared_readable
+        ratios_df = pd.DataFrame([
+            {"Measure": "Debt-to-income ratio", "Value": f"{prep['DebtRatio']:.0%}"},
+            {"Measure": "Monthly saving capacity", "Value": f"${prep['SavingCapacity']:,.0f}"},
+            {"Measure": "Income per household member", "Value": f"${prep['IncomePerPerson']:,.0f}"},
+            {
+                "Measure": "Monthly income used",
+                "Value": format_value("MonthlyIncome", prep["MonthlyIncome"], estimated=prep["IncomeMissing"] == 1),
+            },
+            {"Measure": "Total late payments (2 years)", "Value": f"{int(prep['LateTotal'])}"},
+        ])
+        st.dataframe(ratios_df, width="stretch", hide_index=True)
+
+    block_title("Similar past applicants")
+    st.markdown(
+        f'<p class="idss-caption">Default rate among the {result.similar_cases.neighbourhood_size} most similar '
+        f"past applicants: {result.similar_cases.neighbourhood_default_rate:.1%} "
+        f"(overall training base rate: {result.similar_cases.base_rate:.1%}).</p>",
+        unsafe_allow_html=True,
+    )
+    sim_rows = []
+    for sc in result.similar_cases.neighbours:
+        row_dict = {
+            "Case ID": sc.case_id,
+            "Distance": f"{sc.distance:.2f}",
+            "Outcome": "Defaulted" if sc.defaulted else "No default",
+        }
+        for f_name in (
+            "RevUtil", "MonthlyIncome", "MonthlyDebt", "Late30_59",
+            "Late60_89", "Late90", "OpenLines", "RealEstateLines", "Age", "Dependents"
+        ):
+            est = f_name == "MonthlyIncome" and sc.income_estimated
+            row_dict[FIELDS[f_name].label] = format_value(f_name, sc.inputs[f_name], estimated=est)
+        sim_rows.append(row_dict)
+    st.dataframe(pd.DataFrame(sim_rows), width="stretch", hide_index=True)
+
+
+def render_customer_tab(result: CaseResult) -> None:
+    col_letter, col_advice = st.columns([1.1, 1.0], gap="large")
+
+    with col_letter:
+        block_title("Customer letter", first=True)
+        st.markdown(
+            f'<div class="idss-letter">{result.customer_letter.replace(chr(10), "<br>")}</div>',
+            unsafe_allow_html=True,
+        )
+
+    with col_advice:
+        block_title("What would need to change", first=True)
+        if result.decision == "approve":
+            st.info("The application is below the automatic-approval limit. No changes needed.")
+        elif result.advice:
+            for idx, item in enumerate(result.advice, start=1):
+                passes = item.passes_cutoff
+                status = "Passes approval limit" if passes else "Lowers risk"
+                steps = "; ".join(c.description for c in item.changes)
+                st.markdown(
+                    f"""
+                    <div class="idss-option">
+                        <div class="h"><span class="n">Option {idx}</span>
+                            <span class="tag{' pass' if passes else ''}">{status}</span></div>
+                        <div class="r">New risk <strong>{item.new_prob:.1%}</strong> · {item.prob_change * 100:+.1f} pts</div>
+                        <div class="s">{steps}</div>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
+        elif result.combined_probability < result.policy_summary["approve_below"]:
+            st.info(
+                "The estimated default risk is already below the approval limit; "
+                "this file is under review for a non-risk reason (such as an unusual profile or affordability check)."
+            )
+        else:
+            st.markdown(
+                '<div class="idss-panel"><p>No single or dual adjustment to current debt, utilisation, or income '
+                "is sufficient to reach the approval threshold.</p></div>",
+                unsafe_allow_html=True,
+            )
+
+
+def main() -> None:
+    inject_css()
+    orchestrator = get_orchestrator()
+
+    # Initialise widget state on first page load
+    if "selected_preset" not in st.session_state:
+        st.session_state["selected_preset"] = "uc1_prime_approval"
+        _load_preset_into_state("uc1_prime_approval")
+
+    render_nav()
+
+    # Tile 1 (parchment): title and example-case picker
+    with st.container(key="intro_tile"):
+        st.markdown(
+            '<p class="idss-eyebrow">Retail credit scoring</p>'
+            '<h1 class="idss-hero-title">Credit decisions, explained.</h1>'
+            '<p class="idss-lead">Enter an applicant, set how strict the bank should be, '
+            "and get a recommendation with the reasons behind it.</p>",
+            unsafe_allow_html=True,
+        )
+        preset_keys = ["custom"] + list(USE_CASES.keys())
+        preset_names = {
+            "custom": "Custom input",
+            **{k: v.title for k, v in USE_CASES.items()},
+        }
+        with st.container(key="preset_picker"):
+            selected_preset = st.selectbox(
+                "Example case",
+                options=preset_keys,
+                key="selected_preset",
+                format_func=lambda k: preset_names[k],
+                on_change=lambda: _load_preset_into_state(st.session_state["selected_preset"]),
+                label_visibility="collapsed",
+            )
+        subtitle = USE_CASES[selected_preset].subtitle if selected_preset != "custom" else "Adjust any field below."
+        st.markdown(f'<p class="idss-caption" style="margin-top:12px">{subtitle}</p>', unsafe_allow_html=True)
+
+    # Tile 2 (dark): recommendation; filled once the inputs below are read
+    decision_tile = st.container(key="decision_tile")
+
+    # Tile 3 (white): applicant configurator
+    with st.container(key="config_tile"):
+        anchor("applicant")
+        section_head("Applicant details.", "Every change updates the recommendation instantly.")
+        applicant_inputs, risk_cutoff, review_margin = render_applicant_form()
 
     result = orchestrator.evaluate_applicant(
         applicant_inputs,
@@ -285,146 +441,39 @@ def main() -> None:
         review_margin=review_margin,
     )
 
-    # Main header and decision banner
-    st.title("Credit Decision Support System")
-    render_decision_box(result)
+    with decision_tile:
+        anchor("decision")
+        render_decision_box(result)
+        if result.is_unusual:
+            render_unusual_box(result)
 
-    # Warning box when the applicant differs strongly from training data
-    if result.is_unusual:
-        trigger_labels = {
-            "far_from_past_applicants": "Far from past applicants",
-            "extreme_value": "Extreme value",
-            "outside_observed_range": "Outside observed range",
-            "lateness_code": "Unexplained lateness code (96/98)",
-        }
-        triggers_text = ", ".join(trigger_labels.get(t, t) for t in result.unusual.triggers)
-        st.warning(
-            "**Unusual applicant profile**\n\n"
-            + f"Triggers: {triggers_text}\n\n"
-            + "\n".join(f"- {r}" for r in result.unusual.reasons)
-            + f"\n\nDistance score: {result.unusual.score:.2f} (threshold: {result.unusual.threshold:.2f})."
+    # Tile 4 (parchment): explanations, segmented control
+    with st.container(key="results_tile"):
+        anchor("explanations")
+        section_head("Behind the decision.", "For the officer, for the customer, and for the models.")
+        tab_officer, tab_customer, tab_cases, tab_models = st.tabs([
+            "Officer view",
+            "Customer view",
+            "Test cases",
+            "Models",
+        ])
+        with tab_officer:
+            render_officer_tab(result)
+        with tab_customer:
+            render_customer_tab(result)
+        with tab_cases:
+            block_title("Summary of test cases", first=True)
+            st.dataframe(get_test_cases_table(), width="stretch", hide_index=True)
+        with tab_models:
+            render_models_tab(orchestrator)
+
+    with st.container(key="footer_tile"):
+        st.markdown(
+            '<div class="idss-footer">Intelligent Decision Support Systems · Practical Work 3. '
+            "Recommendations support, and never replace, the credit officer's judgement. "
+            "Trained on the “Give Me Some Credit” dataset.</div>",
+            unsafe_allow_html=True,
         )
-
-    tab_officer, tab_customer, tab_cases, tab_models = st.tabs([
-        "Officer view",
-        "Customer view",
-        "Test cases",
-        "Models",
-    ])
-
-    # Tab 1: Officer diagnostics
-    with tab_officer:
-        c1, c2, c3, c4, c5 = st.columns(5)
-        c1.metric("Combined risk", f"{result.combined_probability:.1%}")
-        c2.metric("Logistic regression", f"{result.probabilities['logreg']:.1%}")
-        c3.metric("XGBoost", f"{result.probabilities['xgboost']:.1%}")
-        c4.metric("Decision tree", f"{result.probabilities['tree']:.1%}")
-        c5.metric("50-neighbour default rate", f"{result.similar_cases.neighbourhood_default_rate:.1%}")
-
-        st.subheader("Officer summary")
-        st.write(result.officer_summary)
-
-        col_left, col_right = st.columns([1.3, 1.0])
-
-        with col_left:
-            st.subheader("Main factors")
-            factor_rows = []
-            for kf in result.key_factors:
-                factor_rows.append({
-                    "Field": kf.label,
-                    "Value": kf.value_text,
-                    "Effect on risk": f"{kf.contribution * 100:+.1f} pts",
-                    "LogReg": f"{kf.per_model['logreg'] * 100:+.1f} pts",
-                    "XGBoost": f"{kf.per_model['xgboost'] * 100:+.1f} pts",
-                    "Tree": f"{kf.per_model['tree'] * 100:+.1f} pts",
-                    "Type": "Sensitive" if kf.sensitive else ("Actionable" if kf.actionable else "History"),
-                })
-            st.dataframe(pd.DataFrame(factor_rows), width="stretch", hide_index=True)
-
-        with col_right:
-            st.subheader("Derived figures")
-            prep = result.prepared_readable
-            ratios_df = pd.DataFrame([
-                {"Measure": "Debt-to-income ratio", "Value": f"{prep['DebtRatio']:.0%}"},
-                {"Measure": "Monthly saving capacity", "Value": f"${prep['SavingCapacity']:,.0f}"},
-                {"Measure": "Income per household member", "Value": f"${prep['IncomePerPerson']:,.0f}"},
-                {
-                    "Measure": "Monthly income used",
-                    "Value": format_value("MonthlyIncome", prep["MonthlyIncome"], estimated=prep["IncomeMissing"] == 1),
-                },
-                {"Measure": "Total late payments (2 years)", "Value": f"{int(prep['LateTotal'])}"},
-            ])
-            st.dataframe(ratios_df, width="stretch", hide_index=True)
-
-        st.subheader("Similar past applicants")
-        st.caption(
-            f"Default rate among the {result.similar_cases.neighbourhood_size} most similar past applicants: "
-            f"{result.similar_cases.neighbourhood_default_rate:.1%} "
-            f"(overall training base rate: {result.similar_cases.base_rate:.1%})."
-        )
-        sim_rows = []
-        for sc in result.similar_cases.neighbours:
-            row_dict = {
-                "Case ID": sc.case_id,
-                "Distance": f"{sc.distance:.2f}",
-                "Outcome": "Defaulted" if sc.defaulted else "No default",
-            }
-            for f_name in (
-                "RevUtil", "MonthlyIncome", "MonthlyDebt", "Late30_59",
-                "Late60_89", "Late90", "OpenLines", "RealEstateLines", "Age", "Dependents"
-            ):
-                est = f_name == "MonthlyIncome" and sc.income_estimated
-                row_dict[FIELDS[f_name].label] = format_value(f_name, sc.inputs[f_name], estimated=est)
-            sim_rows.append(row_dict)
-        st.dataframe(pd.DataFrame(sim_rows), width="stretch", hide_index=True)
-
-    # Tab 2: Customer letter and counterfactual advice
-    with tab_customer:
-        col_letter, col_advice = st.columns([1.1, 1.0])
-
-        with col_letter:
-            st.subheader("Customer letter")
-            st.markdown(
-                f"""
-                <div style="background: #f8fafc; border: 1px solid #cbd5e1;
-                            padding: 18px; border-radius: 4px; color: #0f172a; line-height: 1.55;">
-                {result.customer_letter.replace(chr(10), '<br>')}
-                </div>
-                """,
-                unsafe_allow_html=True,
-            )
-
-        with col_advice:
-            st.subheader("What would need to change")
-            if result.decision == "approve":
-                st.info("The application is below the automatic-approval limit. No changes needed.")
-            elif result.advice:
-                for idx, item in enumerate(result.advice, start=1):
-                    status = "Passes approval limit" if item.passes_cutoff else "Lowers risk"
-                    steps = "; ".join(c.description for c in item.changes)
-                    st.markdown(
-                        f"**Option {idx}** ({status} — new risk **{item.new_prob:.1%}**, "
-                        f"{item.prob_change * 100:+.1f} pts):  \n{steps}"
-                    )
-            elif result.combined_probability < result.policy_summary["approve_below"]:
-                st.info(
-                    "The estimated default risk is already below the approval limit; "
-                    "this file is under review for a non-risk reason (such as an unusual profile or affordability check)."
-                )
-            else:
-                st.write(
-                    "No single or dual adjustment to current debt, utilisation, or income is sufficient "
-                    "to reach the approval threshold."
-                )
-
-    # Tab 3: Cached overview of the 4 test scenarios
-    with tab_cases:
-        st.subheader("Summary of test cases")
-        st.dataframe(get_test_cases_table(), width="stretch", hide_index=True)
-
-    # Tab 4: Global model weights and feature importances
-    with tab_models:
-        render_models_tab(orchestrator)
 
 
 if __name__ == "__main__":
