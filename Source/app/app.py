@@ -175,7 +175,7 @@ def render_applicant_form() -> tuple[dict, float, float]:
             s1.slider(
                 "Risk cut-off (%)",
                 min_value=5.0,
-                max_value=35.0,
+                max_value=30.0,
                 step=0.5,
                 key="risk_cutoff_pct",
             )
