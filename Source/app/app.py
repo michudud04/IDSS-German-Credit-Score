@@ -112,8 +112,23 @@ def _one_line(html: str) -> str:
     return "".join(line.strip() for line in html.splitlines())
 
 
+def _score_only_decision(result: CaseResult) -> str:
+    """What the risk score alone would recommend, before bank rules are applied."""
+    pol = result.policy_summary
+    if result.combined_probability < pol["approve_below"]:
+        return "approve"
+    if result.combined_probability >= pol["reject_from"]:
+        return "reject"
+    return "review"
+
+
 def _risk_scale_html(result: CaseResult) -> str:
-    """Horizontal bar: green / orange / red zones with the applicant's marker."""
+    """Horizontal bar: green / orange / red zones with the applicant's marker.
+
+    The zone of the final recommendation is highlighted and the others dimmed, so the
+    bar always agrees with the headline. The marker stays at the true estimated risk;
+    when a bank rule overrides the score, a line says so explicitly.
+    """
     pol = result.policy_summary
     approve_below, reject_from = pol["approve_below"], pol["reject_from"]
     scale_max = max(0.40, reject_from * 1.6, result.combined_probability * 1.1)
@@ -121,20 +136,35 @@ def _risk_scale_html(result: CaseResult) -> str:
     def pct(x: float) -> float:
         return max(0.0, min(100.0, x / scale_max * 100))
 
+    final = result.decision
+    by_score = _score_only_decision(result)
+
+    def active(zone: str) -> str:
+        return " active" if zone == final else ""
+
+    override = ""
+    if by_score != final:
+        override = (
+            f'<div class="override"><span class="pill {final}">Rule override</span>'
+            f"The score alone would say <b>{DECISION_STYLES[by_score]['label']}</b>, "
+            f"but a bank rule moves this file to <b>{DECISION_STYLES[final]['label']}</b>. See the first reason below.</div>"
+        )
+
     marker = pct(result.combined_probability)
     return f"""
-        <div class="idss-scale" role="img" aria-label="Risk {result.combined_probability:.1%} on a scale with approve below {approve_below:.1%} and reject from {reject_from:.1%}">
+        <div class="idss-scale final-{final}" role="img" aria-label="Risk {result.combined_probability:.1%}; final recommendation {DECISION_STYLES[final]['label']}; approve below {approve_below:.1%}, reject from {reject_from:.1%}">
             <div class="track">
-                <span class="z approve" style="width:{pct(approve_below):.2f}%"></span>
-                <span class="z review" style="left:{pct(approve_below):.2f}%;width:{pct(reject_from) - pct(approve_below):.2f}%"></span>
-                <span class="z reject" style="left:{pct(reject_from):.2f}%;right:0"></span>
-                <span class="marker" style="left:{marker:.2f}%"></span>
+                <span class="z approve{active('approve')}" style="width:{pct(approve_below):.2f}%"></span>
+                <span class="z review{active('review')}" style="left:{pct(approve_below):.2f}%;width:{pct(reject_from) - pct(approve_below):.2f}%"></span>
+                <span class="z reject{active('reject')}" style="left:{pct(reject_from):.2f}%;right:0"></span>
+                <span class="marker {final}" style="left:{marker:.2f}%"></span>
             </div>
             <div class="legend">
-                <span><i class="approve"></i>Approve &lt; {approve_below:.1%}</span>
-                <span><i class="review"></i>Officer review</span>
-                <span><i class="reject"></i>Reject &ge; {reject_from:.1%}</span>
+                <span class="{active('approve').strip()}"><i class="approve"></i>Approve &lt; {approve_below:.1%}</span>
+                <span class="{active('review').strip()}"><i class="review"></i>Officer review</span>
+                <span class="{active('reject').strip()}"><i class="reject"></i>Reject &ge; {reject_from:.1%}</span>
             </div>
+            {override}
         </div>
     """
 

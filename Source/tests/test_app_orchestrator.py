@@ -143,6 +143,17 @@ def test_streamlit_app_live_recommendation() -> None:
     assert at.number_input(key="late90").value == 0
     assert _recommendation(at) == "Approve"
 
+    # A bank rule can override a low score: the risk bar must then follow the final
+    # recommendation (highlighted Review zone) and say that a rule overrode the score
+    at.number_input(key="monthly_debt").set_value(1400.0).run()
+    at.number_input(key="monthly_income").set_value(1250.0).run()
+    assert not at.exception
+    assert _recommendation(at) == "Manual review"
+    panel = next(m.value for m in at.markdown if "Recommendation: " in m.value)
+    assert "final-review" in panel and 'class="z review active"' in panel
+    assert "Rule override" in panel
+    at.button(key="reset_form").click().run()
+
     # Toggling missing-value checkboxes and the policy sliders must never crash
     at.slider(key="risk_cutoff_pct").set_value(6.0).run()
     assert not at.exception

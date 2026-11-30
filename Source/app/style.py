@@ -245,12 +245,20 @@ h1, h2, h3, h4 { font-family: var(--font); color: inherit; font-weight: 600 !imp
 /* Risk scale */
 .idss-scale { margin-top: 12px; }
 .idss-scale .track { position: relative; height: 10px; border-radius: 5px; background: rgba(255,255,255,0.08); overflow: visible; }
-.idss-scale .z { position: absolute; top: 0; bottom: 0; opacity: 0.85; transition: left .6s var(--spring), width .6s var(--spring); }
+.idss-scale .z { position: absolute; top: 0; bottom: 0; opacity: 0.22; transition: left .6s var(--spring), width .6s var(--spring), opacity .5s var(--ease); }
+.idss-scale .z.active { opacity: 1; }
 .idss-scale .z.approve { left: 0; background: #30d158; border-radius: 5px 0 0 5px; }
 .idss-scale .z.review { background: #ff9f0a; }
 .idss-scale .z.reject { background: #ff453a; border-radius: 0 5px 5px 0; }
 .idss-scale .marker { position: absolute; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; background: #fff; border: 3px solid var(--tile);
-  box-shadow: 0 0 0 2px #fff; transition: left .7s var(--spring); }
+  box-shadow: 0 0 0 2px #fff; transition: left .7s var(--spring), background-color .4s var(--ease); }
+.idss-scale .marker.approve { background: #30d158; } .idss-scale .marker.review { background: #ff9f0a; } .idss-scale .marker.reject { background: #ff453a; }
+.idss-scale .legend span { opacity: 0.55; transition: opacity .4s var(--ease); }
+.idss-scale .legend span.active { opacity: 1; color: #fff; font-weight: 600; }
+.idss-scale .override { margin-top: 14px; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,0.07); font-size: 13px; line-height: 1.45; color: #e8e8ed; animation: idss-fade-in .5s var(--ease) both; }
+.idss-scale .override b { color: #fff; }
+.idss-scale .override .pill { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 9999px; margin-right: 8px; color: #1d1d1f; vertical-align: 1px; }
+.idss-scale .override .pill.approve { background: #30d158; } .idss-scale .override .pill.review { background: #ff9f0a; } .idss-scale .override .pill.reject { background: #ff453a; }
 .idss-scale .legend { display: flex; justify-content: space-between; gap: 6px; margin-top: 12px; font-size: 12px; color: #a1a1a6; flex-wrap: wrap; }
 .idss-scale .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
 .idss-scale .legend i.approve { background: #30d158; } .idss-scale .legend i.review { background: #ff9f0a; } .idss-scale .legend i.reject { background: #ff453a; }
