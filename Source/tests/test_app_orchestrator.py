@@ -115,6 +115,7 @@ def test_streamlit_app_renders_all_cases() -> None:
     at = AppTest.from_file(str(config.ROOT / "Source" / "app" / "app.py"), default_timeout=30)
     at.run()
     assert not at.exception
+    assert at.slider(key="risk_cutoff_pct").max == 30.0  # range used in the report (5% to 30%)
 
     # Changing the risk slider on Case 1 and switching to Case 2 must reset the slider to 12% and show Manual review
     at.slider(key="risk_cutoff_pct").set_value(6.0).run()
