@@ -109,33 +109,47 @@ def test_end_to_end_use_cases(production_orchestrator: IDSSOrchestrator) -> None
         assert res.officer_summary and res.customer_letter
 
 
-def test_streamlit_app_renders_all_cases() -> None:
+def _recommendation(at) -> str:
+    texts = [m.value for m in at.markdown if "Recommendation: " in m.value]
+    assert texts, "the live recommendation panel is missing"
+    return texts[0].split('aria-label="Recommendation: ', 1)[1].split('"', 1)[0]
+
+
+def test_streamlit_app_live_recommendation() -> None:
     from streamlit.testing.v1 import AppTest
 
     at = AppTest.from_file(str(config.ROOT / "Source" / "app" / "app.py"), default_timeout=30)
     at.run()
     assert not at.exception
-    assert at.slider(key="risk_cutoff_pct").max == 30.0  # range used in the report (5% to 30%)
 
-    # Changing the risk slider on Case 1 and switching to Case 2 must reset the slider to 12% and show Manual review
+    # No example-case picker any more; the form starts from a neutral, low-risk profile
+    assert not at.selectbox
+    assert at.slider(key="risk_cutoff_pct").max == 30.0  # range used in the report (5% to 30%)
+    assert _recommendation(at) == "Approve"
+
+    # Editing the form changes the recommendation in place and announces the change
+    at.number_input(key="late90").set_value(4).run()
+    assert not at.exception
+    assert _recommendation(at) == "Reject"
+    assert any("Changed from Approve" in m.value for m in at.markdown)
+    assert any("Recommendation changed" in t.value for t in at.toast)
+
+    # The customer letter is clearly a draft that is never sent automatically
+    assert any("not sent automatically" in m.value for m in at.markdown)
+
+    # Reset brings the neutral profile back
+    at.button(key="reset_form").click().run()
+    assert not at.exception
+    assert at.number_input(key="late90").value == 0
+    assert _recommendation(at) == "Approve"
+
+    # Toggling missing-value checkboxes and the policy sliders must never crash
     at.slider(key="risk_cutoff_pct").set_value(6.0).run()
     assert not at.exception
-    at.selectbox(key="selected_preset").select("uc2_borderline_review").run()
+    at.slider(key="risk_cutoff_pct").set_value(30.0).run()
     assert not at.exception
-    assert at.slider(key="risk_cutoff_pct").value == 12.0
-    assert any("Recommendation: Manual review" in m.value for m in at.markdown)
-
-    # Switching across all cases and toggling missing-value checkboxes must never crash
-    for preset in ("uc1_prime_approval", "uc2_borderline_review", "uc3_high_risk_reject", "uc4_unusual_ood_review", "custom"):
-        at.selectbox(key="selected_preset").select(preset).run()
+    for key in ("income_declared", "dependents_declared"):
+        at.checkbox(key=key).uncheck().run()
         assert not at.exception
-
-    at.checkbox(key="income_declared").uncheck().run()
-    assert not at.exception
-    at.checkbox(key="income_declared").check().run()
-    assert not at.exception
-    at.checkbox(key="dependents_declared").uncheck().run()
-    assert not at.exception
-    at.checkbox(key="dependents_declared").check().run()
-    assert not at.exception
-
+        at.checkbox(key=key).check().run()
+        assert not at.exception
