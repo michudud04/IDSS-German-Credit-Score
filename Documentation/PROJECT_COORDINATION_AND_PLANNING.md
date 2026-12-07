@@ -51,7 +51,7 @@ flowchart TD
 
 ## 2. Testing Use Cases (Deliverable `1.h` & Procedure Step 12)
 
-All 4 testing use cases are pre-loaded in the Streamlit sidebar (`Source/app/use_cases.py`):
+All 4 testing use cases are defined in `Source/app/use_cases.py` and checked by the automated tests (`Source/tests/test_app_orchestrator.py`). Following the teacher's feedback they are no longer pre-loaded in the UI: to demo one, type its values into the applicant form.
 
 | Use Case | Applicant Profile | Active IDSS Mechanisms | Expected Outcome |
 | :--- | :--- | :--- | :--- |
@@ -70,7 +70,7 @@ All 4 testing use cases are pre-loaded in the Streamlit sidebar (`Source/app/use
 | **Person B** | **Predictive Models** | • Training, tuning & evaluation of Logistic Regression, Decision Tree, and XGBoost (`notebooks/model_training.ipynb`, `Source/train_models.py`)<br>• Weighted ensemble (5% / 5% / 90%) & model loader (`Source/model_loader.py`, `Models/`) |
 | **Person C** | **Explanations & CBR** | • Shared types & field metadata (`Source/explain/types.py`, `features.py`, `pipeline.py`)<br>• Exact merged SHAP factors (`factors.py`) & counterfactual advice (`advice.py`)<br>• Historical k-NN search (`similar.py`), unusual-case warning (`unusual.py`) & `explain_case()` (`case.py`) |
 | **Person D** | **Decision Rules & LLM** | • Cost-ratio risk slider (`Source/decision/policy.py`), bank rules (`rules.py`), decision engine (`engine.py`, `service.py`, `evaluate.py`)<br>• Guarded LLM / template narrative writer (`Source/decision/narrative/`) |
-| **Person E** | **App, Integration & Coordination** | • Unified `CaseResult` (`Source/app/case_result.py`), orchestrator (`orchestrator.py`), use cases (`use_cases.py`), readable model exporter (`Source/export_readable_models.py`)<br>• 4-tab Streamlit UI (`Source/app/app.py`) & ZIP packager (`Source/build_deliverable_zip.py`)<br>• Planning, Gantt diagram, time sheet, 3–5 min Demo video (`Demo/`), slides (`Presentation/`), and `README.txt` |
+| **Person E** | **App, Integration & Coordination** | • Unified `CaseResult` (`Source/app/case_result.py`), orchestrator (`orchestrator.py`), use cases (`use_cases.py`), readable model exporter (`Source/export_readable_models.py`)<br>• Streamlit UI with live recommendation and 3 explanation tabs (`Source/app/app.py`) & ZIP packager (`Source/build_deliverable_zip.py`)<br>• Planning, Gantt diagram, time sheet, 3–5 min Demo video (`Demo/`), slides (`Presentation/`), and `README.txt` |
 
 ---
 

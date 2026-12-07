@@ -59,7 +59,7 @@ This archive follows the exact folder structure specified in PracticalWork3IDSS.
      - app/
          case_result.py, use_cases.py         : Unified CaseResult contract & 4 testing scenarios
          orchestrator.py                      : End-to-end IDSSOrchestrator connecting parts A, B, C, D
-         app.py                               : Streamlit UI (Officer view, Customer view, Test cases, Models & rules)
+         app.py, style.py                     : Streamlit UI (applicant form + live recommendation; Officer view, Customer letter draft, Models)
      - tests/                                 : Automated pytest test suite (116+ tests)
      - notebooks/ (in ZIP; root locally)      : EDA.ipynb and model_training.ipynb
 
